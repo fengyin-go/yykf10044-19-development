@@ -33,9 +33,18 @@
         <span>{{ field }}</span>
         <input v-model="filters[field]" :data-testid="`filter-${field}`" :placeholder="`按${field}检索`" />
       </label>
+      <label v-if="meta.key === 'seedling'" class="filter-item">
+        <span>纸签编号</span>
+        <input v-model="tagNoFilter" data-testid="filter-纸签编号" placeholder="按纸签编号筛选，如 N17 / C17" />
+      </label>
       <button class="btn" data-testid="query" type="submit">查询</button>
       <button class="btn ghost" data-testid="reset" type="button" @click="resetFilters">重置条件</button>
     </form>
+
+    <p v-if="meta.key === 'seedling'" class="status-legend" data-testid="seedling-check-cache">
+      <span class="legend-item">缓存的上次核对时间：{{ lastCheckText }}</span>
+      <span class="legend-item">纸签换发/重用的实株定位与待核原因见「纸签核验」</span>
+    </p>
 
     <div class="table-scroll"><table class="data-table">
       <thead>
@@ -103,6 +112,7 @@ import {
   moduleMeta,
   runAction as applyAction,
 } from '@/api/local-service'
+import { getState as getLabelState } from '@/api/label-service'
 import type { EntryRow } from '@/data/types'
 
 const props = defineProps<{ moduleKey: string }>()
@@ -112,9 +122,16 @@ const total = ref(0)
 const errorMessage = ref('')
 const filters = ref<Record<string, string>>({})
 const filterFields = meta.fields.slice(0, 3)
+// 苗木标记支持按纸签编号筛选（纸签与实株的换发/重用关系在纸签核验领域维护）。
+const tagNoFilter = ref('')
 const showCreate = ref(false)
 const creating = ref(false)
 const createValues = ref<Record<string, string>>({})
+
+// 缓存的上次核对时间来自纸签核验领域的离线清单同步时间。
+const lastCheckText = computed(() =>
+  props.moduleKey === 'seedling' ? getLabelState().cache.syncedAt : '—',
+)
 const stats = computed(() => [
   { label: meta.metrics[0], value: total.value },
   { label: meta.metrics[1], value: rows.value.filter((row) => row.status === meta.statuses[1]).length },
@@ -132,6 +149,7 @@ const statusSummary = computed(() =>
 
 function resetFilters() {
   filters.value = {}
+  tagNoFilter.value = ''
   void reload()
 }
 
@@ -183,8 +201,27 @@ async function reload() {
   try {
     const payload = await listEntries(meta.key, filters.value)
     if (current !== requestNumber) return
-    rows.value = payload.items
-    total.value = payload.total
+    let items = payload.items
+    if (meta.key === 'seedling' && tagNoFilter.value.trim()) {
+      // 用纸签编号反查对应过的实株，再过滤苗木标记列表。
+      const keyword = tagNoFilter.value.trim()
+      const labelState = getLabelState()
+      const matchedSeedlings = new Set(
+        labelState.tags
+          .filter((tag) => tag.tagNo.includes(keyword))
+          .map((tag) => tag.seedlingId)
+          .filter(Boolean),
+      )
+      items = items.filter((row) => {
+        const raw = String(row.苗木编号 ?? '').replace(/^SEED-/, '').replace(/^0+/, '')
+        // 示例编号 SEED-0001 → 1；纸签核验实株为 A/B，按序号对应展示。
+        const code = /^\d+$/.test(raw) ? String(Number(raw)) : raw
+        const letter = /^\d+$/.test(code) ? String.fromCharCode(64 + Number(code)) : code
+        return matchedSeedlings.has(letter) || String(row.苗木编号 ?? '').includes(keyword)
+      })
+    }
+    rows.value = items
+    total.value = items.length
   } catch (error) {
     if (current === requestNumber) errorMessage.value = error instanceof Error ? error.message : '业务列表读取失败'
   }

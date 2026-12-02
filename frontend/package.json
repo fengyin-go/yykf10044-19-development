@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",
-    "typecheck": "vue-tsc --noEmit"
+    "typecheck": "vue-tsc --noEmit",
+    "test:label": "esbuild src/domain/label/label.scenario.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/label.scenario.mjs && node node_modules/.cache/label.scenario.mjs",
+    "test:label-service": "esbuild src/domain/label/service.scenario.ts --bundle --platform=node --format=esm --alias:@=./src --outfile=node_modules/.cache/service.scenario.mjs && node node_modules/.cache/service.scenario.mjs"
   },
   "dependencies": {
     "vue": "^3.4.21",
